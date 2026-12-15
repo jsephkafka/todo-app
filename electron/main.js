@@ -12,7 +12,7 @@ let win = null, tray = null, quitting = false;
 function createWindow() {
   win = new BrowserWindow({
     width: 1200, height: 800, minWidth: 380, minHeight: 500,
-    title: 'Todo', backgroundColor: '#faf9f8', show: false, autoHideMenuBar: true,
+    title: 'Todo', backgroundColor: '#f7f6f3', show: false, autoHideMenuBar: true,
     icon: path.join(__dirname, '..', 'build', 'icon.png'),
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, spellcheck: false }
   });
@@ -26,6 +26,15 @@ function createWindow() {
 
   // 닫기 버튼 → 트레이로 숨김 (알림을 계속 받기 위해)
   win.on('close', (e) => { if (!quitting) { e.preventDefault(); win.hide(); } });
+}
+
+let badge = { n: 0, png: null };
+function applyBadge() {
+  if (!win || win.isDestroyed()) return;
+  const n = badge.n;
+  const img = n > 0 && badge.png ? nativeImage.createFromDataURL(badge.png) : null;
+  win.setOverlayIcon(img && !img.isEmpty() ? img : null, n > 0 ? '오늘 남은 일 ' + n + '개' : '');
+  tray && tray.setToolTip(n > 0 ? 'Todo · 오늘 남은 일 ' + n + '개' : 'Todo');
 }
 
 function showWin() { if (!win) return; if (win.isMinimized()) win.restore(); win.show(); win.focus(); }
@@ -60,12 +69,11 @@ app.whenReady().then(() => {
   ipcMain.on('focus', showWin);
   ipcMain.on('devtools', () => win.webContents.toggleDevTools());
   // 작업표시줄 아이콘 배지: 오늘 남은 일 개수 (0이면 지움)
-  ipcMain.on('badge', (e, n, png) => {
-    if (!win) return;
-    const img = n > 0 && png ? nativeImage.createFromDataURL(png) : null;
-    win.setOverlayIcon(img && !img.isEmpty() ? img : null, n > 0 ? '오늘 남은 일 ' + n + '개' : '');
-    tray && tray.setToolTip(n > 0 ? 'Todo · 오늘 남은 일 ' + n + '개' : 'Todo');
-  });
+  // 창이 아직 안 보일 때(시작 직후, 트레이에 숨김) 붙인 배지는 Windows가 버리므로
+  // 마지막 값을 기억해 두었다가 창이 보일 때마다 다시 붙임
+  ipcMain.on('badge', (e, n, png) => { badge = { n, png }; applyBadge(); });
+  win.on('show', () => { applyBadge(); setTimeout(applyBadge, 300); });
+  win.on('restore', applyBadge);
 });
 app.on('before-quit', () => { quitting = true; });
 app.on('will-quit', () => globalShortcut.unregisterAll());
