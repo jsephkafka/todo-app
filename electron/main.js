@@ -59,6 +59,13 @@ app.whenReady().then(() => {
   globalShortcut.register('CommandOrControl+Alt+T', quickAdd);
   ipcMain.on('focus', showWin);
   ipcMain.on('devtools', () => win.webContents.toggleDevTools());
+  // 작업표시줄 아이콘 배지: 오늘 남은 일 개수 (0이면 지움)
+  ipcMain.on('badge', (e, n, png) => {
+    if (!win) return;
+    const img = n > 0 && png ? nativeImage.createFromDataURL(png) : null;
+    win.setOverlayIcon(img && !img.isEmpty() ? img : null, n > 0 ? '오늘 남은 일 ' + n + '개' : '');
+    tray && tray.setToolTip(n > 0 ? 'Todo · 오늘 남은 일 ' + n + '개' : 'Todo');
+  });
 });
 app.on('before-quit', () => { quitting = true; });
 app.on('will-quit', () => globalShortcut.unregisterAll());
