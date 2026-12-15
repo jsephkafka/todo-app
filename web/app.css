@@ -280,9 +280,3 @@ input, textarea, select { font: inherit; color: inherit; }
   .hide-d { display: none !important; }
   .shell.no-detail .detail { display: none; }
 }
-
-/* ---------- '나의 기록' 안에서 열렸을 때 ---------- */
-.to-mylog { display: flex; align-items: center; gap: 4px; padding: 12px 12px 2px; color: #13915a; font-weight: 600; font-size: 15px; }
-.to-mylog .ico { width: 22px; height: 22px; }
-.to-mylog.on-login { position: fixed; top: 10px; left: 8px; color: #fff; }
-.login { position: relative; }
