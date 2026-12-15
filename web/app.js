@@ -630,6 +630,26 @@
       if (f) { f.focus({ preventScroll: true }); if (ss != null) try { f.setSelectionRange(ss, se); } catch (e) {} }
     }
     if (typeof autosize === 'function') document.querySelectorAll('textarea.auto').forEach(autosize);
+    updateBadge();
+  }
+  // 데스크탑: 작업표시줄 아이콘에 '오늘 · 일정'의 남은 개수(기한 지남 + 오늘) 표시
+  var lastBadge = -1;
+  function updateBadge() {
+    if (!DESKTOP || !DESKTOP.badge) return;
+    var n = countFor('myday');
+    if (n === lastBadge) return;
+    lastBadge = n;
+    var png = null;
+    if (n > 0) {
+      var c = document.createElement('canvas'); c.width = c.height = 32;
+      var g = c.getContext('2d'), txt = n > 99 ? '99+' : String(n);
+      g.fillStyle = '#d13438'; g.beginPath(); g.arc(16, 16, 16, 0, Math.PI * 2); g.fill();
+      g.fillStyle = '#fff'; g.textAlign = 'center'; g.textBaseline = 'middle';
+      g.font = 'bold ' + (txt.length > 2 ? 13 : txt.length > 1 ? 17 : 21) + 'px "Segoe UI", sans-serif';
+      g.fillText(txt, 16, 17);
+      png = c.toDataURL('image/png');
+    }
+    DESKTOP.badge(n, png);
   }
   function autosize(t) { t.style.height = 'auto'; t.style.height = t.scrollHeight + 'px'; }
 
