@@ -8,6 +8,10 @@
     auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true, storageKey: 'todo-auth' }
   });
   var DESKTOP = window.desktop || null;
+  // '나의 기록' 앱 안에서 열렸는지 (같은 주소 jsephkafka.github.io 의 iframe)
+  var EMBED = (function () { try { return window.parent !== window && window.parent.location.origin === location.origin; } catch (e) { return false; } })();
+  if (EMBED) document.documentElement.classList.add('embed');
+  function toParent(msg) { if (EMBED) window.parent.postMessage(msg, location.origin); }
 
   /* ================= 유틸 ================= */
   function $(s, r) { return (r || document).querySelector(s); }
@@ -171,7 +175,36 @@
   function queueKey() { return 'todo.queue.' + uid(); }
   var saveCache = debounce(function () {
     lsSet(cacheKey(), { lists: S.lists, tasks: S.tasks, lastSync: S.lastSync });
+    // '나의 기록' 홈 카드용 요약
+    var t = today(), open = allTasks().filter(function (x) { return !x.done; });
+    var sum = { open: open.length, dueToday: open.filter(function (x) { return x.due && x.due <= t; }).length, myDay: open.filter(function (x) { return x.my_day === t; }).length, at: Date.now() };
+    lsSet('todo.summary', sum);
+    toParent({ type: 'todo-summary', summary: sum });
   }, 300);
+
+  // '나의 기록'에 예전에 적어 둔 할 일(mylog.todo.v1)을 한 번만 '작업' 목록으로 가져옴. 원본은 그대로 둠
+  function importMyLog() {
+    if (localStorage.getItem('todo.imported.mylog')) return 0;
+    var old = lsGet('mylog.todo.v1', null), items = old && Array.isArray(old.items) ? old.items : [];
+    var n = 0, base = minPos();
+    items.forEach(function (x, i) {
+      if (!x || !String(x.text || '').trim()) return;
+      var created = x.ts ? new Date(x.ts).toISOString() : nowIso();
+      var t = {
+        id: uuid(), list_id: null, title: String(x.text).trim(), note: x.memo || '', done: !!x.done,
+        done_at: x.done ? new Date(x.doneAt || x.ts || Date.now()).toISOString() : null, important: false, my_day: null,
+        due: /^\d{4}-\d{2}-\d{2}$/.test(x.due || '') ? x.due : null, remind_at: null, repeat: null, steps: [],
+        position: base - items.length + i, created_at: created, updated_at: nowIso()
+      };
+      if (S.user) t.user_id = S.user.id;
+      S.tasks[t.id] = t;
+      enqueue({ table: 'todo_tasks', id: t.id, kind: 'upsert', row: clone(t) });
+      n++;
+    });
+    localStorage.setItem('todo.imported.mylog', String(Date.now()));
+    if (n) { saveCache(); setTimeout(function () { toast("'나의 기록'에 있던 할 일 " + n + "개를 '작업' 목록으로 가져왔습니다"); }, 900); }
+    return n;
+  }
   function saveQueue() { if (S.mode === 'cloud') lsSet(queueKey(), S.queue); }
   function loadCache() {
     var c = lsGet(cacheKey(), null);
@@ -598,7 +631,7 @@
       }) : null,
       el('button', { type: 'button', class: 'alt', text: '로그인 없이 이 기기에서만 사용', onclick: function () { localStorage.setItem('todo.mode', 'local'); startLocal(); } })
     );
-    add(app, el('div', { class: 'login' }, form));
+    add(app, el('div', { class: 'login' }, EMBED ? el('button', { type: 'button', class: 'to-mylog on-login', html: ico('left') + '<span>나의 기록</span>', onclick: function () { toParent({ type: 'mylog-home' }); } }) : null, form));
     email.focus();
   }
 
@@ -669,6 +702,7 @@
 
   function renderSide() {
     var side = $('#side'); side.innerHTML = '';
+    if (EMBED) add(side, el('button', { class: 'to-mylog', html: ico('left') + '<span>나의 기록</span>', onclick: function () { toParent({ type: 'mylog-home' }); } }));
     var name = S.user ? (S.user.email || '').split('@')[0] : '내 할 일';
     var me = el('button', { class: 'me', style: 'text-align:left;width:100%', onclick: function (e) { profileMenu(me); } },
       el('div', { class: 'avatar', text: (name[0] || '나').toUpperCase() }),
@@ -1146,7 +1180,7 @@
     if ('Notification' in window && Notification.permission === 'default' && allTasks().some(function (t) { return t.remind_at && !t.done; })) askNotify();
   }
   function startLocal() {
-    S.mode = 'local'; S.user = null; loadCache(); startCommon();
+    S.mode = 'local'; S.user = null; loadCache(); importMyLog(); startCommon();
   }
   function startCloud(user) {
     S.mode = 'cloud'; S.user = { id: user.id, email: user.email };
@@ -1160,6 +1194,7 @@
       saveQueue(); saveCache(); localStorage.removeItem('todo.cache.local');
       if (n) setTimeout(function () { toast('이 기기에만 있던 작업 ' + n + '개를 계정으로 옮겼습니다'); }, 800);
     }
+    importMyLog();
     startCommon();
     pull();
     subscribe();
