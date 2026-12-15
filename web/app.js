@@ -104,14 +104,13 @@
 
   /* ================= 테마 / 스마트 목록 ================= */
   var THEMES = {
-    blue: '#2564cf', purple: '#8764b8', pink: '#c239b3', red: '#d13438', orange: '#ca5010',
-    green: '#107c10', teal: '#038387', slate: '#486860', gray: '#69797e', navy: '#1b3a6b'
+    blue: '#3b5bdb', purple: '#7048e8', pink: '#d6336c', red: '#e03131', orange: '#e8590c',
+    green: '#2b8a3e', teal: '#0c8599', slate: '#495057', gray: '#868e96', navy: '#1c2f6b'
   };
   var SMART = [
-    { id: 'myday', name: '오늘 · 일정', icon: 'sun', theme: 'blue', c: '#797775' },
-    { id: 'all', name: '모두', icon: 'inf', theme: 'gray', c: '#69797e' },
-    { id: 'completed', name: '완료됨', icon: 'done', theme: 'green', c: '#107c10' },
-    { id: 'inbox', name: '작업', icon: 'home', theme: 'blue', c: '#2564cf' }
+    { id: 'myday', name: '오늘 · 일정', icon: 'sun', theme: 'blue', c: '#e8590c' },
+    { id: 'all', name: '모두', icon: 'inf', theme: 'slate', c: '#3b5bdb' },
+    { id: 'completed', name: '완료됨', icon: 'done', theme: 'green', c: '#2b8a3e' }
   ];
   var SMART_BY = {}; SMART.forEach(function (s) { SMART_BY[s.id] = s; });
   var SORTS = [
@@ -152,7 +151,7 @@
   };
   var UI = lsGet('todo.ui', {});
   UI.view = UI.view || 'myday';
-  if (UI.view === 'planned' || UI.view === 'important') UI.view = 'myday';   // 합쳐지거나 없어진 목록
+  if (UI.view === 'planned' || UI.view === 'important' || UI.view === 'inbox') UI.view = 'myday';   // '작업' 목록도 없앰   // 합쳐지거나 없어진 목록
   UI.sorts = UI.sorts || {};
   UI.closed = UI.closed || {};
   UI.sel = null;
@@ -215,7 +214,7 @@
     S.queue = S.queue.filter(function (o) { return !(o.table === 'todo_tasks' && o.row && o.row.list_id === id); });
     saveCache();
     enqueue({ table: 'todo_lists', id: id, kind: 'delete' });
-    if (UI.view === id) UI.view = 'inbox';
+    if (UI.view === id) UI.view = 'myday';
     UI.sel = null;
     render();
   }
@@ -318,7 +317,7 @@
       delete m[id];
       if (table === 'todo_lists') {
         Object.keys(S.tasks).forEach(function (k) { if (S.tasks[k].list_id === id) delete S.tasks[k]; });
-        if (UI.view === id) UI.view = 'inbox';
+        if (UI.view === id) UI.view = 'myday';
       }
       if (UI.sel && !S.tasks[UI.sel]) { UI.sel = null; if (UI.pane === 'detail') UI.pane = 'list'; }
     } else {
@@ -331,7 +330,7 @@
   }
 
   /* ================= 조회 ================= */
-  function listName(id) { if (!id) return '작업'; var l = S.lists[id]; return l ? l.name : '작업'; }
+  function listName(id) { var l = id && S.lists[id]; return l ? l.name : ''; }
   function sortedLists() {
     return Object.values(S.lists).sort(function (a, b) { return a.position - b.position || (a.created_at < b.created_at ? -1 : 1); });
   }
@@ -339,7 +338,7 @@
   function viewInfo(v) {
     if (SMART_BY[v]) return SMART_BY[v];
     var l = S.lists[v];
-    return l ? { id: l.id, name: l.name, emoji: l.emoji, theme: l.theme || 'blue', list: l } : SMART_BY.inbox;
+    return l ? { id: l.id, name: l.name, emoji: l.emoji, theme: l.theme || 'blue', list: l } : SMART_BY.myday;
   }
   function tasksFor(v) {
     var t = today();
@@ -351,7 +350,6 @@
           return !x.done || (!!x.done_at && dstr(new Date(x.done_at)) === t);
         case 'all': return !x.done;
         case 'completed': return x.done;
-        case 'inbox': return !x.list_id;
         default: return x.list_id === v;
       }
     });
@@ -433,7 +431,7 @@
       notified[key] = 1; changed = true;
       if (now - at > 6 * 3600e3) return; // 오래된 알림은 건너뜀
       try {
-        var n = new Notification(t.title || 'Todo', { body: '미리 알림 · ' + listName(t.list_id), tag: key, icon: 'icon-192.png' });
+        var n = new Notification(t.title || 'Todo', { body: '미리 알림' + (listName(t.list_id) ? ' · ' + listName(t.list_id) : ''), tag: key, icon: 'icon-192.png' });
         n.onclick = function () {
           if (DESKTOP) DESKTOP.focus(); else window.focus();
           UI.sel = t.id; UI.pane = 'detail'; render();
@@ -539,9 +537,9 @@
   function movePop(anchor, t) {
     pop(anchor, function (b) {
       add(b, el('h4', { text: '목록으로 이동' }));
-      add(b, mi('home', '작업', function () { t.list_id = null; putTask(t); }, { on: !t.list_id }));
+      add(b, mi(!t.list_id ? 'check' : null, '목록 없음', function () { t.list_id = null; putTask(t); }, { on: !t.list_id }));
       sortedLists().forEach(function (l) {
-        add(b, mi(null, (l.emoji ? l.emoji + ' ' : '') + l.name, function () { t.list_id = l.id; putTask(t); toast('"' + l.name + '"(으)로 옮겼습니다'); }, { on: t.list_id === l.id }));
+        add(b, mi(t.list_id === l.id ? 'check' : null, (l.emoji ? l.emoji + ' ' : '') + l.name, function () { t.list_id = l.id; putTask(t); toast('"' + l.name + '"(으)로 옮겼습니다'); }, { on: t.list_id === l.id }));
       });
     });
   }
@@ -627,7 +625,7 @@
     for (var s in scrolls) { var n = $(s); if (n) n.scrollTop = scrolls[s]; }
     if (fk) {
       var f = document.querySelector('[data-k="' + fk + '"]');
-      if (f) { f.focus({ preventScroll: true }); if (ss != null) try { f.setSelectionRange(ss, se); } catch (e) {} }
+      if (f && f !== document.activeElement) { f.focus({ preventScroll: true }); if (ss != null) try { f.setSelectionRange(ss, se); } catch (e) {} }
     }
     if (typeof autosize === 'function') document.querySelectorAll('textarea.auto').forEach(autosize);
     updateBadge();
@@ -686,37 +684,44 @@
     if (innerWidth > 760) { var i = $('[data-k="add"]'); if (i) i.focus(); }
   }
 
-  function renderSide() {
+  // 사이드바 뼈대(프로필·검색창·새 목록)는 한 번만 만들고, 이후에는 목록 부분만 다시 그림.
+  // 검색창을 매번 새로 만들면 한글 조합 중인 글자가 끊겨 자음·모음이 두 번 입력됨.
+  var SIDE = null;
+  function buildSide() {
     var side = $('#side'); side.innerHTML = '';
+    var me = el('button', { class: 'me', onclick: function () { profileMenu(me); } });
+    var q = el('input', {
+      type: 'search', placeholder: '검색', 'data-k': 'search', autocomplete: 'off', spellcheck: 'false',
+      oninput: function () { UI.search = q.value; UI.sel = null; if (UI.search) UI.pane = 'list'; render(); }
+    });
+    var clr = el('button', { class: 'clear', html: ico('x'), title: '지우기', onclick: function () { q.value = ''; UI.search = ''; render(); q.focus(); } });
+    var nav = el('nav', { class: 'nav' });
+    add(side, me, el('div', { class: 'search', html: ico('search') }, q, clr), nav,
+      el('button', { class: 'new-list', onclick: createList, html: ico('plus') + '<span>새 목록</span>' }));
+    SIDE = { me: me, q: q, clr: clr, nav: nav };
+  }
+  function renderSide() {
+    if (!SIDE || !document.body.contains(SIDE.nav)) buildSide();
     var name = S.user ? (S.user.email || '').split('@')[0] : '내 할 일';
-    var me = el('button', { class: 'me', style: 'text-align:left;width:100%', onclick: function (e) { profileMenu(me); } },
-      el('div', { class: 'avatar', text: (name[0] || '나').toUpperCase() }),
+    SIDE.me.innerHTML = '';
+    add(SIDE.me, el('div', { class: 'avatar', text: (name[0] || '나').toUpperCase() }),
       el('div', { class: 'me-text' },
         el('div', { class: 'me-name', text: name }),
         el('div', { class: 'me-mail', id: 'sync' })));
-    add(side, me);
-    var q = el('input', {
-      type: 'search', placeholder: '검색', value: UI.search, 'data-k': 'search',
-      oninput: function () { UI.search = q.value; UI.sel = null; UI.pane = UI.search ? 'list' : UI.pane; render(); }
-    });
-    add(side, el('div', { class: 'search', html: ico('search') }, q,
-      UI.search ? el('button', { class: 'clear', html: ico('x'), onclick: function () { UI.search = ''; render(); } }) : null));
+    if (SIDE.q.value !== UI.search) SIDE.q.value = UI.search;
+    SIDE.clr.hidden = !UI.search;
 
-    var nav = el('nav', { class: 'nav' });
+    var nav = SIDE.nav; nav.innerHTML = '';
     SMART.forEach(function (s) {
-      if (s.id === 'inbox') return;
       var c = s.id === 'completed' ? 0 : countFor(s.id);
       add(nav, navItem(s.id, s.name, ico(s.icon), s.c, c || ''));
     });
-    add(nav, navItem('inbox', '작업', ico('home'), SMART_BY.inbox.c, countFor('inbox') || ''));
     var ls = sortedLists();
-    if (ls.length) add(nav, el('div', { class: 'nav-sep' }));
+    if (ls.length) add(nav, el('div', { class: 'nav-sep', text: '목록' }));
     ls.forEach(function (l) {
-      var iconHtml = l.emoji ? '<span class="emoji">' + l.emoji + '</span>' : ico('list');
+      var iconHtml = l.emoji ? '<span class="emoji">' + l.emoji + '</span>' : '<span class="dot"></span>';
       add(nav, navItem(l.id, l.name, iconHtml, THEMES[l.theme] || THEMES.blue, countFor(l.id) || ''));
     });
-    add(side, nav);
-    add(side, el('button', { class: 'new-list', onclick: createList, html: ico('plus') + '<span>새 목록</span>' }));
     renderSync();
   }
   function profileMenu(anchor) {
@@ -750,7 +755,7 @@
   /* --- 메인 --- */
   function themeVars(theme) {
     var c = THEMES[theme] || THEMES.blue;
-    return '--theme-fg:' + c + ';--theme-check:' + c + ';--accent:' + c + ';--theme-bg:color-mix(in srgb,' + c + ' 9%, #faf9f8);--theme-sub:color-mix(in srgb,' + c + ' 70%, #605e5c)';
+    return '--theme-fg:' + c + ';--theme-check:' + c + ';--accent:' + c + ';--accent-soft:color-mix(in srgb,' + c + ' 9%, #fff);--theme-tint:color-mix(in srgb,' + c + ' 7%, transparent)';
   }
   function renderMain() {
     var main = $('#main'); main.innerHTML = '';
@@ -766,8 +771,8 @@
     var h1 = el('h1');
     if (searching) { add(h1, el('span', { class: 't', text: '"' + UI.search.trim() + '" 검색' })); }
     else {
-      if (list && list.emoji) add(h1, el('span', { text: list.emoji }));
-      else if (!list) { var ih = el('span', { html: ico(info.icon) }); ih.firstChild.style.cssText = 'width:24px;height:24px'; add(h1, ih); }
+      if (list && list.emoji) add(h1, el('span', { class: 'h-emoji', text: list.emoji }));
+      else if (!list) { add(h1, el('span', { class: 'h-ico', style: '--c:' + info.c, html: ico(info.icon) })); }
       var t = el('span', { class: 't', text: info.name, 'data-k': 'listname' });
       if (list) {
         t.ondblclick = function () { UI.renaming = true; render(); };
@@ -833,11 +838,10 @@
   function emptyBox(big, text) { return el('div', { class: 'empty' }, el('div', { class: 'big', text: big }), el('div', { text: text })); }
   function emptyFor(v) {
     var m = {
-      myday: ['☀️', '오늘 할 일과 기한이 있는 일정이 여기에 모입니다. 할 일을 추가하거나 💡 제안에서 골라 보세요.'],
-      all: ['📋', '완료되지 않은 모든 작업이 여기에 표시됩니다.'],
-      completed: ['✅', '완료한 작업이 여기에 표시됩니다.'],
-      inbox: ['🏠', '목록에 넣지 않은 작업이 여기에 저장됩니다.']
-    }[v] || ['📝', '작업을 추가해 보세요.'];
+      myday: ['☀️', '오늘 할 일과 기한이 있는 일정이 여기에 모입니다.'],
+      all: ['📋', '완료되지 않은 모든 할 일이 여기에 표시됩니다.'],
+      completed: ['✅', '완료한 할 일이 여기에 표시됩니다.'],
+    }[v] || ['📝', '할 일을 추가해 보세요.'];
     return emptyBox(m[0], m[1]);
   }
   function groupedRender(box, items, v, sk) {
@@ -874,13 +878,13 @@
     }
   }
   function groupHead(key, label, n) {
-    return el('button', { class: 'group-h' + (UI.closed[key] ? ' closed' : ''), onclick: function () { UI.closed[key] = !UI.closed[key]; saveUI(); render(); }, html: ico('down') + '<span>' + label + '</span><span style="font-weight:400">' + n + '</span>' });
+    return el('button', { class: 'group-h g-' + key.split(':').pop() + (key.indexOf('done:') === 0 ? ' g-done' : '') + (UI.closed[key] ? ' closed' : ''), onclick: function () { UI.closed[key] = !UI.closed[key]; saveUI(); render(); }, html: ico('down') + '<span class="gl">' + label + '</span><span class="gn">' + n + '</span>' });
   }
 
   var dragId = null;
   function taskRow(t, v, draggable) {
     var row = el('div', {
-      class: 'task' + (t.done ? ' done' : '') + (UI.sel === t.id ? ' sel' : ''), 'data-id': t.id,
+      class: 'task' + (t.done ? ' done' : '') + (t.repeat ? ' rep' : '') + (UI.sel === t.id ? ' sel' : ''), 'data-id': t.id,
       draggable: innerWidth > 760 ? 'true' : null,
       onclick: function () { UI.sel = t.id; UI.pane = 'detail'; pushNav(); render(); },
       oncontextmenu: function (e) { e.preventDefault(); taskMenu({ x: e.clientX, y: e.clientY }, t); }
@@ -914,15 +918,16 @@
     var m = el('div', { class: 'meta' }), parts = [];
     var td = today();
     if (t.my_day === td && v !== 'myday') parts.push(el('span', { html: ico('sun') + '오늘' }));
-    if (v !== 'inbox' && !S.lists[v] || v === 'search') parts.push(el('span', { text: listName(t.list_id) }));
+    if ((!S.lists[v] || v === 'search') && listName(t.list_id)) parts.push(el('span', { class: 'lst', text: listName(t.list_id) }));
     var st = t.steps || [];
     if (st.length) parts.push(el('span', { text: st.filter(function (s) { return s.done; }).length + '/' + st.length }));
     if (t.due) {
       var cls = !t.done && t.due < td ? 'over' : t.due === td ? 'today' : '';
-      parts.push(el('span', { class: cls, html: ico('cal') + (t.due < td && !t.done ? '기한 지남, ' : '') + fmtDate(t.due) + (t.repeat ? ' ' + ico('repeat') : '') }));
-    } else if (t.repeat) parts.push(el('span', { html: ico('repeat') + repeatName(t.repeat) }));
+      parts.push(el('span', { class: cls, text: (t.due < td && !t.done ? '기한 지남 · ' : '') + fmtDate(t.due) }));
+    }
     if (t.remind_at) parts.push(el('span', { html: ico('bell') + (dstr(new Date(t.remind_at)) === td ? fmtRemind(t.remind_at) : fmtDate(dstr(new Date(t.remind_at)))) }));
     if (t.note && t.note.trim()) parts.push(el('span', { html: ico('note') + '메모' }));
+    if (t.repeat) add(m, el('span', { class: 'rep-pill', text: repeatName(t.repeat) + ' 반복' }));
     parts.forEach(function (p, i) { if (i) add(m, el('span', { class: 'sep' })); add(m, p); });
     return m;
   }
@@ -936,7 +941,7 @@
     var prev = items[idx - 1], next = items[idx];
     d.position = prev && next ? (prev.position + next.position) / 2 : prev ? prev.position + 1 : next ? next.position - 1 : 0;
     // 같은 목록이 아닌데 다른 목록 작업 사이로 놓으면 목록도 옮김
-    if (S.lists[v]) d.list_id = v; else if (v === 'inbox') d.list_id = null;
+    if (S.lists[v]) d.list_id = v;
     putTask(d);
   }
   function dropOnList(view) {
@@ -944,7 +949,6 @@
     if (view === 'myday') { t.my_day = today(); toast('오늘에 추가했습니다'); }
     else if (view === 'completed') { if (!t.done) { toggleDone(t); return; } }
     else if (view === 'all') return;
-    else if (view === 'inbox') { t.list_id = null; toast('"작업"(으)로 옮겼습니다'); }
     else if (S.lists[view]) { t.list_id = view; toast('"' + S.lists[view].name + '"(으)로 옮겼습니다'); }
     putTask(t);
   }
@@ -962,7 +966,7 @@
   function addBar(v) {
     var d = UI.draft;
     var inp = el('input', {
-      type: 'text', placeholder: '작업 추가', value: UI.addText, 'data-k': 'add', enterkeyhint: 'done',
+      type: 'text', placeholder: '할 일 추가', value: UI.addText, 'data-k': 'add', enterkeyhint: 'done',
       oninput: function () { UI.addText = inp.value; },
       onkeydown: function (e) {
         if (e.key === 'Enter' && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); submit(); }
@@ -1051,7 +1055,7 @@
     var d = $('#detail'); d.innerHTML = '';
     var t = UI.sel && S.tasks[UI.sel];
     if (!t) return;
-    var info = viewInfo(t.list_id || 'inbox');
+    var info = S.lists[t.list_id] ? viewInfo(t.list_id) : null;
     d.style.cssText = themeVars(S.lists[t.list_id] ? S.lists[t.list_id].theme : 'blue');
 
     add(d, el('div', { class: 'd-close-top' },
@@ -1059,7 +1063,7 @@
       el('button', { class: 'hide-m', html: ico('x'), title: '닫기 (Esc)', onclick: closeDetail })));
     var sc = el('div', { class: 'd-scroll' });
 
-    add(sc, el('div', { class: 'd-list', html: (info.emoji ? info.emoji + ' ' : ico(t.list_id ? 'list' : 'home')) + '<span>' + escapeHtml(info.name) + '</span>' }));
+    if (info) add(sc, el('div', { class: 'd-list', html: (info.emoji ? info.emoji + ' ' : '<span class="dot"></span>') + '<span>' + escapeHtml(info.name) + '</span>' }));
     // 제목 + 단계
     var card = el('div', { class: 'card' });
     var ta = el('textarea', { class: 'auto', rows: 1, 'data-k': 'd-title', placeholder: '작업 제목' });
@@ -1095,13 +1099,13 @@
     var c2 = el('div', { class: 'card' });
     add(c2, rowBtn('bell', t.remind_at ? fmtTime(t.remind_at) + ' 알림' : '미리 알림', t.remind_at ? fmtDate(dstr(new Date(t.remind_at)), true) : null, !!t.remind_at,
       function (e) { remindPop(e.currentTarget, t.remind_at, function (x) { t.remind_at = x; putTask(t); }); }, t.remind_at ? function () { t.remind_at = null; putTask(t); } : null));
-    add(c2, rowBtn('cal', t.due ? fmtDate(t.due, true) + ' 까지' : '기한 설정', null, !!t.due,
+    add(c2, rowBtn('cal', t.due ? fmtDate(t.due, true) + '까지' : '기한 설정', null, !!t.due,
       function (e) { duePop(e.currentTarget, t.due, function (x) { t.due = x; if (!x) t.repeat = null; putTask(t); }); }, t.due ? function () { t.due = null; t.repeat = null; putTask(t); } : null));
     add(c2, rowBtn('repeat', t.repeat ? repeatName(t.repeat) : '반복', null, !!t.repeat,
       function (e) { repeatPop(e.currentTarget, t.repeat, function (x) { t.repeat = x; if (x && !t.due) t.due = today(); putTask(t); }); }, t.repeat ? function () { t.repeat = null; putTask(t); } : null));
     add(sc, c2);
     // 목록
-    add(sc, el('div', { class: 'card' }, rowBtn('move', '목록: ' + listName(t.list_id), null, false, function (e) { movePop(e.currentTarget, t); })));
+    add(sc, el('div', { class: 'card' }, rowBtn('move', listName(t.list_id) ? '목록: ' + listName(t.list_id) : '목록에 넣기', null, false, function (e) { movePop(e.currentTarget, t); })));
     // 메모
     var note = el('textarea', { placeholder: '메모 추가', 'data-k': 'd-note', class: 'auto' });
     note.value = t.note || '';
