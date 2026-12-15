@@ -1,4 +1,4 @@
-/* 할 일 — Microsoft To Do 스타일 할 일 앱 (웹 · 모바일 · Electron 데스크탑 공용)
+/* Todo — Microsoft To Do 스타일 할 일 앱 (웹 · 모바일 · Electron 데스크탑 공용)
    데이터: Supabase(todo_lists, todo_tasks) + 기기별 캐시(localStorage) + 오프라인 대기열 */
 (function () {
   'use strict';
@@ -108,9 +108,7 @@
     green: '#107c10', teal: '#038387', slate: '#486860', gray: '#69797e', navy: '#1b3a6b'
   };
   var SMART = [
-    { id: 'myday', name: '오늘 할 일', icon: 'sun', theme: 'blue', c: '#797775' },
-    { id: 'important', name: '중요', icon: 'star', theme: 'pink', c: '#c239b3' },
-    { id: 'planned', name: '계획된 일정', icon: 'cal', theme: 'teal', c: '#038387' },
+    { id: 'myday', name: '오늘 · 일정', icon: 'sun', theme: 'blue', c: '#797775' },
     { id: 'all', name: '모두', icon: 'inf', theme: 'gray', c: '#69797e' },
     { id: 'completed', name: '완료됨', icon: 'done', theme: 'green', c: '#107c10' },
     { id: 'inbox', name: '작업', icon: 'home', theme: 'blue', c: '#2564cf' }
@@ -118,9 +116,8 @@
   var SMART_BY = {}; SMART.forEach(function (s) { SMART_BY[s.id] = s; });
   var SORTS = [
     { id: 'custom', name: '사용자 지정' },
-    { id: 'important', name: '중요도' },
     { id: 'due', name: '기한' },
-    { id: 'myday', name: '오늘 할 일에 추가됨' },
+    { id: 'myday', name: '오늘에 추가됨' },
     { id: 'alpha', name: '이름순' },
     { id: 'created', name: '만든 날짜' }
   ];
@@ -155,6 +152,7 @@
   };
   var UI = lsGet('todo.ui', {});
   UI.view = UI.view || 'myday';
+  if (UI.view === 'planned' || UI.view === 'important') UI.view = 'myday';   // 합쳐지거나 없어진 목록
   UI.sorts = UI.sorts || {};
   UI.closed = UI.closed || {};
   UI.sel = null;
@@ -347,9 +345,10 @@
     var t = today();
     return allTasks().filter(function (x) {
       switch (v) {
-        case 'myday': return x.my_day === t;
-        case 'important': return x.important && !x.done;
-        case 'planned': return !!x.due && !x.done;
+        case 'myday':
+          if (x.my_day === t) return true;
+          if (!x.due) return false;
+          return !x.done || (!!x.done_at && dstr(new Date(x.done_at)) === t);
         case 'all': return !x.done;
         case 'completed': return x.done;
         case 'inbox': return !x.list_id;
@@ -357,17 +356,19 @@
       }
     });
   }
-  function countFor(v) { return tasksFor(v).filter(function (x) { return !x.done; }).length; }
+  function countFor(v) {
+    var t = today();
+    return tasksFor(v).filter(function (x) { return !x.done && (v !== 'myday' || x.my_day === t || x.due <= t); }).length;
+  }
   function sortKey(v) {
     var l = S.lists[v];
     if (l) return l.sort || 'custom';
-    return UI.sorts[v] || (v === 'planned' ? 'due' : v === 'completed' ? 'done' : 'custom');
+    return UI.sorts[v] || (v === 'completed' ? 'done' : 'custom');
   }
   function sortTasks(arr, k) {
     var f;
     var pos = function (a, b) { return a.position - b.position || (a.created_at > b.created_at ? -1 : 1); };
-    if (k === 'important') f = function (a, b) { return (b.important - a.important) || pos(a, b); };
-    else if (k === 'due') f = function (a, b) { return (a.due || '9999') < (b.due || '9999') ? -1 : (a.due || '9999') > (b.due || '9999') ? 1 : pos(a, b); };
+    if (k === 'due') f = function (a, b) { return (a.due || '9999') < (b.due || '9999') ? -1 : (a.due || '9999') > (b.due || '9999') ? 1 : pos(a, b); };
     else if (k === 'myday') f = function (a, b) { return ((b.my_day === today()) - (a.my_day === today())) || pos(a, b); };
     else if (k === 'alpha') f = function (a, b) { return a.title.localeCompare(b.title, 'ko') || pos(a, b); };
     else if (k === 'created') f = function (a, b) { return a.created_at > b.created_at ? -1 : 1; };
@@ -383,7 +384,7 @@
   function newTask(title, extra) {
     var v = UI.view, t = {
       id: uuid(), list_id: S.lists[v] ? v : null, title: title, note: '', done: false, done_at: null,
-      important: v === 'important', my_day: v === 'myday' ? today() : null, due: v === 'planned' ? today() : null,
+      important: false, my_day: v === 'myday' ? today() : null, due: null,
       remind_at: null, repeat: null, steps: [], position: minPos() - 1, created_at: nowIso(), updated_at: nowIso()
     };
     if (extra) for (var k in extra) if (extra[k] != null) t[k] = extra[k];
@@ -412,7 +413,6 @@
     }
     render();
   }
-  function toggleImportant(t) { t.important = !t.important; putTask(t); }
   function toggleMyDay(t) { t.my_day = t.my_day === today() ? null : today(); putTask(t); }
   function removeTask(t) {
     var copy = clone(t);
@@ -433,7 +433,7 @@
       notified[key] = 1; changed = true;
       if (now - at > 6 * 3600e3) return; // 오래된 알림은 건너뜀
       try {
-        var n = new Notification(t.title || '할 일', { body: '미리 알림 · ' + listName(t.list_id), tag: key, icon: 'icon-192.png' });
+        var n = new Notification(t.title || 'Todo', { body: '미리 알림 · ' + listName(t.list_id), tag: key, icon: 'icon-192.png' });
         n.onclick = function () {
           if (DESKTOP) DESKTOP.focus(); else window.focus();
           UI.sel = t.id; UI.pane = 'detail'; render();
@@ -547,8 +547,7 @@
   }
   function taskMenu(at, t) {
     pop(at, function (b) {
-      add(b, mi('sun', t.my_day === today() ? '오늘 할 일에서 제거' : '오늘 할 일에 추가', function () { toggleMyDay(t); }));
-      add(b, mi(t.important ? 'starF' : 'star', t.important ? '중요 표시 제거' : '중요로 표시', function () { toggleImportant(t); }));
+      add(b, mi('sun', t.my_day === today() ? '오늘에서 제거' : '오늘에 추가', function () { toggleMyDay(t); }));
       add(b, mi('done', t.done ? '완료되지 않음으로 표시' : '완료됨으로 표시', function () { toggleDone(t); }));
       add(b, sep());
       add(b, mi('cal', '오늘까지', function () { t.due = today(); putTask(t); }));
@@ -584,7 +583,7 @@
       }
     },
       el('img', { class: 'logo', src: 'icon.svg', alt: '' }),
-      el('h2', { text: '할 일' }),
+      el('h2', { text: 'Todo' }),
       el('p', { text: '로그인하면 PC 앱과 휴대폰에서 할 일이 자동으로 동기화됩니다. 대시보드와 같은 계정을 사용합니다.' }),
       el('label', { text: '이메일' }), email,
       el('label', { text: '비밀번호' }), pw,
@@ -780,7 +779,7 @@
 
     // 정렬 표시
     var sk = sortKey(v);
-    if (!searching && sk !== 'custom' && !(v === 'planned' && sk === 'due') && v !== 'completed') {
+    if (!searching && sk !== 'custom' && v !== 'completed') {
       var sname = (SORTS.filter(function (s) { return s.id === sk; })[0] || {}).name;
       add(main, el('div', { class: 'sortbar' }, el('span', { text: '정렬 기준: ' + sname }),
         el('button', { html: ico('x'), title: '정렬 해제', onclick: function () { setSort(v, 'custom'); } })));
@@ -799,7 +798,7 @@
       if (!items.length) add(box, emptyBox('🔍', '검색 결과가 없습니다'));
     } else {
       items = tasksFor(v);
-      if (v === 'planned') plannedRender(box, items);
+      if (v === 'myday') todayRender(box, items, sk);
       else if (v === 'completed') {
         sortTasks(items, 'done').forEach(function (t) { add(box, taskRow(t, v)); });
       } else groupedRender(box, items, v, sk);
@@ -814,9 +813,7 @@
   function emptyBox(big, text) { return el('div', { class: 'empty' }, el('div', { class: 'big', text: big }), el('div', { text: text })); }
   function emptyFor(v) {
     var m = {
-      myday: ['☀️', '오늘에 집중하세요. 할 일을 추가하거나 💡 제안에서 골라 보세요.'],
-      important: ['⭐', '별표를 누른 작업이 여기에 모입니다.'],
-      planned: ['📅', '기한이나 미리 알림이 있는 작업이 여기에 표시됩니다.'],
+      myday: ['☀️', '오늘 할 일과 기한이 있는 일정이 여기에 모입니다. 할 일을 추가하거나 💡 제안에서 골라 보세요.'],
       all: ['📋', '완료되지 않은 모든 작업이 여기에 표시됩니다.'],
       completed: ['✅', '완료한 작업이 여기에 표시됩니다.'],
       inbox: ['🏠', '목록에 넣지 않은 작업이 여기에 저장됩니다.']
@@ -827,22 +824,34 @@
     var open = sortTasks(items.filter(function (t) { return !t.done; }), sk);
     var done = sortTasks(items.filter(function (t) { return t.done; }), 'done');
     open.forEach(function (t) { add(box, taskRow(t, v, sk === 'custom' && v !== 'search')); });
-    if (done.length && v !== 'important' && v !== 'all') {
+    if (done.length && v !== 'all') {
       add(box, groupHead('done:' + v, '완료됨', done.length));
       if (!UI.closed['done:' + v]) done.forEach(function (t) { add(box, taskRow(t, v)); });
     }
   }
-  function plannedRender(box, items) {
+  // 오늘 · 일정: 기한 지남 / 오늘 / 내일 / 이번 주 / 나중에 / 완료됨
+  function todayRender(box, items, sk) {
     var t = today(), tm = addDays(t, 1), wk = addDays(t, 7);
-    var groups = [['earlier', '이전', function (d) { return d < t; }], ['today', '오늘', function (d) { return d === t; }],
-      ['tomorrow', '내일', function (d) { return d === tm; }], ['week', '이번 주', function (d) { return d > tm && d <= wk; }],
-      ['later', '나중에', function (d) { return d > wk; }]];
+    var open = items.filter(function (x) { return !x.done; });
+    var groups = [
+      ['over', '기한 지남', function (x) { return x.due && x.due < t; }, 'due'],
+      ['today', '오늘', function (x) { return x.my_day === t || x.due === t; }, sk],
+      ['tomorrow', '내일', function (x) { return x.due === tm; }, 'due'],
+      ['week', '이번 주', function (x) { return x.due > tm && x.due <= wk; }, 'due'],
+      ['later', '나중에', function (x) { return x.due > wk; }, 'due']
+    ];
     groups.forEach(function (g) {
-      var arr = sortTasks(items.filter(function (x) { return g[2](x.due); }), 'due');
+      var arr = open.filter(g[2]);
+      open = open.filter(function (x) { return arr.indexOf(x) < 0; });
       if (!arr.length) return;
-      add(box, groupHead('planned:' + g[0], g[1], arr.length));
-      if (!UI.closed['planned:' + g[0]]) arr.forEach(function (x) { add(box, taskRow(x, 'planned')); });
+      add(box, groupHead('md:' + g[0], g[1], arr.length));
+      if (!UI.closed['md:' + g[0]]) sortTasks(arr, g[3]).forEach(function (x) { add(box, taskRow(x, 'myday', g[0] === 'today' && sk === 'custom')); });
     });
+    var done = sortTasks(items.filter(function (x) { return x.done; }), 'done');
+    if (done.length) {
+      add(box, groupHead('done:myday', '완료됨', done.length));
+      if (!UI.closed['done:myday']) done.forEach(function (x) { add(box, taskRow(x, 'myday')); });
+    }
   }
   function groupHead(key, label, n) {
     return el('button', { class: 'group-h' + (UI.closed[key] ? ' closed' : ''), onclick: function () { UI.closed[key] = !UI.closed[key]; saveUI(); render(); }, html: ico('down') + '<span>' + label + '</span><span style="font-weight:400">' + n + '</span>' });
@@ -878,14 +887,13 @@
     var body = el('div', { class: 'task-body' }, el('div', { class: 'task-title', text: t.title || '제목 없음' }));
     var meta = metaLine(t, v);
     if (meta.childNodes.length) add(body, meta);
-    var star = el('button', { class: 'star', title: t.important ? '중요 표시 제거' : '중요로 표시', html: ico(t.important ? 'starF' : 'star'), onclick: function (e) { e.stopPropagation(); toggleImportant(t); } });
-    add(row, chk, body, star);
+    add(row, chk, body);
     return row;
   }
   function metaLine(t, v) {
     var m = el('div', { class: 'meta' }), parts = [];
     var td = today();
-    if (t.my_day === td && v !== 'myday') parts.push(el('span', { html: ico('sun') + '오늘 할 일' }));
+    if (t.my_day === td && v !== 'myday') parts.push(el('span', { html: ico('sun') + '오늘' }));
     if (v !== 'inbox' && !S.lists[v] || v === 'search') parts.push(el('span', { text: listName(t.list_id) }));
     var st = t.steps || [];
     if (st.length) parts.push(el('span', { text: st.filter(function (s) { return s.done; }).length + '/' + st.length }));
@@ -913,9 +921,7 @@
   }
   function dropOnList(view) {
     var t = S.tasks[dragId]; dragId = null; if (!t) return;
-    if (view === 'myday') { t.my_day = today(); toast('오늘 할 일에 추가했습니다'); }
-    else if (view === 'important') t.important = true;
-    else if (view === 'planned') { if (!t.due) t.due = today(); }
+    if (view === 'myday') { t.my_day = today(); toast('오늘에 추가했습니다'); }
     else if (view === 'completed') { if (!t.done) { toggleDone(t); return; } }
     else if (view === 'all') return;
     else if (view === 'inbox') { t.list_id = null; toast('"작업"(으)로 옮겼습니다'); }
@@ -1001,7 +1007,7 @@
     var groups = [
       ['기한 지남', cand.filter(function (t) { return t.due && t.due < td; })],
       ['오늘까지', cand.filter(function (t) { return t.due === td; })],
-      ['예전 오늘 할 일', cand.filter(function (t) { return t.my_day && t.my_day < td && !(t.due && t.due <= td); })],
+      ['예전에 오늘로 고른 일', cand.filter(function (t) { return t.my_day && t.my_day < td && !(t.due && t.due <= td); })],
       ['최근 추가', sortTasks(cand.filter(function (t) { return !t.due && !t.my_day; }), 'created').slice(0, 8)]
     ];
     var body = el('div', { class: 'suggest-b' }), any = false;
@@ -1011,7 +1017,7 @@
       g[1].forEach(function (t) {
         add(body, el('div', { class: 'sg' },
           el('div', { class: 'task-body' }, el('div', { class: 'task-title', text: t.title }), metaLine(t, 'search')),
-          el('button', { class: 'addmd', title: '오늘 할 일에 추가', html: ico('plus'), onclick: function () { t.my_day = td; putTask(t); } })));
+          el('button', { class: 'addmd', title: '오늘에 추가', html: ico('plus'), onclick: function () { t.my_day = td; putTask(t); } })));
       });
     });
     if (!any) add(body, emptyBox('✨', '지금은 제안할 작업이 없습니다'));
@@ -1042,8 +1048,7 @@
     ta.onkeydown = function (e) { if (e.key === 'Enter') { e.preventDefault(); ta.blur(); } };
     add(card, el('div', { class: 'd-title' + (t.done ? ' done' : '') },
       el('button', { class: 'check' + (t.done ? ' on' : ''), html: ico('check'), onclick: function () { toggleDone(t); } }),
-      ta,
-      el('button', { class: 'star', html: ico(t.important ? 'starF' : 'star'), onclick: function () { toggleImportant(t); } })));
+      ta));
     (t.steps || []).forEach(function (s, i) {
       var si = el('input', { type: 'text', value: s.title, 'data-k': 'step-' + s.id });
       si.oninput = function () { s.title = si.value; lazyPut(t); };
@@ -1063,9 +1068,9 @@
     add(card, el('div', { class: 'step-add' }, el('span', { html: ico('plus') }), ns));
     add(sc, card);
 
-    // 오늘 할 일
+    // 오늘
     var md = t.my_day === today();
-    add(sc, el('div', { class: 'card' }, rowBtn('sun', md ? '오늘 할 일에 추가됨' : '오늘 할 일에 추가', null, md, function () { toggleMyDay(t); }, md ? function () { t.my_day = null; putTask(t); } : null)));
+    add(sc, el('div', { class: 'card' }, rowBtn('sun', md ? '오늘에 추가됨' : '오늘에 추가', null, md, function () { toggleMyDay(t); }, md ? function () { t.my_day = null; putTask(t); } : null)));
     // 알림 / 기한 / 반복
     var c2 = el('div', { class: 'card' });
     add(c2, rowBtn('bell', t.remind_at ? fmtTime(t.remind_at) + ' 알림' : '미리 알림', t.remind_at ? fmtDate(dstr(new Date(t.remind_at)), true) : null, !!t.remind_at,

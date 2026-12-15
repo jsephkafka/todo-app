@@ -1,7 +1,9 @@
-// 할 일 — 데스크탑 앱 (Electron). 화면은 web/ 폴더의 웹앱을 그대로 씁니다.
+// Todo — 데스크탑 앱 (Electron). 화면은 web/ 폴더의 웹앱을 그대로 씁니다.
 const { app, BrowserWindow, Tray, Menu, shell, ipcMain, nativeImage, globalShortcut } = require('electron');
 const path = require('path');
 
+// 이름을 '할 일' → 'Todo'로 바꿔도 로그인·저장된 작업이 그대로 있도록 예전 데이터 폴더를 계속 씀
+app.setPath('userData', path.join(app.getPath('appData'), '할 일'));
 app.setAppUserModelId('com.jsephkafka.todo');   // Windows 알림에 앱 이름 표시
 if (!app.requestSingleInstanceLock()) { app.quit(); }
 
@@ -10,7 +12,7 @@ let win = null, tray = null, quitting = false;
 function createWindow() {
   win = new BrowserWindow({
     width: 1200, height: 800, minWidth: 380, minHeight: 500,
-    title: '할 일', backgroundColor: '#faf9f8', show: false, autoHideMenuBar: true,
+    title: 'Todo', backgroundColor: '#faf9f8', show: false, autoHideMenuBar: true,
     icon: path.join(__dirname, '..', 'build', 'icon.png'),
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, spellcheck: false }
   });
@@ -30,7 +32,7 @@ function showWin() { if (!win) return; if (win.isMinimized()) win.restore(); win
 
 function createTray() {
   tray = new Tray(nativeImage.createFromPath(path.join(__dirname, 'tray.png')));
-  tray.setToolTip('할 일');
+  tray.setToolTip('Todo');
   tray.setContextMenu(Menu.buildFromTemplate([
     { label: '열기', click: showWin },
     { label: '작업 추가  (Ctrl+Alt+T)', click: quickAdd },
