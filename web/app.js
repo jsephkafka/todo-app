@@ -344,10 +344,8 @@
     var t = today();
     return allTasks().filter(function (x) {
       switch (v) {
-        case 'myday':
-          if (x.my_day === t) return true;
-          if (!x.due) return false;
-          return !x.done || (!!x.done_at && dstr(new Date(x.done_at)) === t);
+        case 'myday':   // 완료한 일은 '완료됨' 목록에서만 보임
+          return !x.done && (x.my_day === t || !!x.due);
         case 'all': return !x.done;
         case 'completed': return x.done;
         default: return x.list_id === v;
@@ -495,16 +493,54 @@
 
   /* 날짜 / 알림 / 반복 선택 팝업 (cb(value) — null 은 제거) */
   function nextMonday() { var d = new Date(); d.setDate(d.getDate() + ((8 - d.getDay()) % 7 || 7)); return dstr(d); }
+  // 할 일의 날짜를 정함 → '오늘 · 일정'에서 그 날짜 묶음으로 옮겨 감
+  function setDate(t, d) {
+    t.due = d;
+    if (!d) t.repeat = null;
+    if (d && d !== today() && t.my_day === today()) t.my_day = null;   // 다른 날로 미루면 '오늘'에서 빠짐
+    putTask(t);
+    if (d) toast('"' + (t.title || '제목 없음') + '" → ' + fmtDate(d));
+  }
+  // 달력 팝업 (cb(날짜 문자열))
+  function calPop(anchor, cur, cb) {
+    var base = parseD(cur || today()), ym = { y: base.getFullYear(), m: base.getMonth() };
+    pop(anchor, function (b) {
+      b.classList.add('cal-pop');
+      function draw() {
+        b.innerHTML = '';
+        var first = new Date(ym.y, ym.m, 1), start = new Date(ym.y, ym.m, 1 - first.getDay()), td = today();
+        add(b, el('div', { class: 'cal-h' },
+          el('button', { class: 'cal-nav', html: ico('left'), title: '이전 달', onclick: function (e) { e.stopPropagation(); ym.m--; if (ym.m < 0) { ym.m = 11; ym.y--; } draw(); } }),
+          el('b', { text: ym.y + '년 ' + (ym.m + 1) + '월' }),
+          el('button', { class: 'cal-nav', html: ico('right'), title: '다음 달', onclick: function (e) { e.stopPropagation(); ym.m++; if (ym.m > 11) { ym.m = 0; ym.y++; } draw(); } })));
+        var g = el('div', { class: 'cal-g' });
+        WD.forEach(function (w, i) { add(g, el('span', { class: 'cal-wd' + (i === 0 ? ' sun' : ''), text: w })); });
+        for (var i = 0; i < 42; i++) {
+          var d = new Date(start); d.setDate(start.getDate() + i);
+          (function (ds, dd) {
+            add(g, el('button', {
+              class: 'cal-d' + (dd.getMonth() !== ym.m ? ' out' : '') + (ds === td ? ' today' : '') + (ds === cur ? ' on' : '') + (ds < td ? ' past' : '') + (dd.getDay() === 0 ? ' sun' : ''),
+              text: dd.getDate(), title: fmtDate(ds, true),
+              onclick: function (e) { e.stopPropagation(); closePop(); cb(ds); }
+            }));
+          })(dstr(d), d);
+        }
+        add(b, g);
+        add(b, el('div', { class: 'cal-f' },
+          el('button', { text: '오늘', onclick: function (e) { e.stopPropagation(); closePop(); cb(today()); } }),
+          el('button', { text: '내일', onclick: function (e) { e.stopPropagation(); closePop(); cb(addDays(today(), 1)); } }),
+          el('button', { text: '다음 주 월요일', onclick: function (e) { e.stopPropagation(); closePop(); cb(nextMonday()); } })));
+      }
+      draw();
+    });
+  }
   function duePop(anchor, cur, cb) {
     pop(anchor, function (b) {
       add(b, el('h4', { text: '기한' }));
       add(b, mi('cal', '오늘', function () { cb(today()); }, { hint: WD[new Date().getDay()] }));
       add(b, mi('cal', '내일', function () { cb(addDays(today(), 1)); }, { hint: WD[parseD(addDays(today(), 1)).getDay()] }));
       add(b, mi('cal', '다음 주', function () { cb(nextMonday()); }, { hint: '월' }));
-      add(b, sep());
-      var inp = el('input', { type: 'date', value: cur || today() });
-      add(b, el('div', { class: 'pick', onclick: function (e) { e.stopPropagation(); } }, inp,
-        el('button', { text: '저장', onclick: function () { if (inp.value) { closePop(); cb(inp.value); } } })));
+      add(b, mi('cal', '날짜 선택…', function () { calPop(anchor, cur, cb); }, { keep: true }));
       if (cur) { add(b, sep()); add(b, mi('trash', '기한 제거', function () { cb(null); }, { danger: true })); }
     });
   }
@@ -548,9 +584,11 @@
       add(b, mi('sun', t.my_day === today() ? '오늘에서 제거' : '오늘에 추가', function () { toggleMyDay(t); }));
       add(b, mi('done', t.done ? '완료되지 않음으로 표시' : '완료됨으로 표시', function () { toggleDone(t); }));
       add(b, sep());
-      add(b, mi('cal', '오늘까지', function () { t.due = today(); putTask(t); }));
-      add(b, mi('cal', '내일까지', function () { t.due = addDays(today(), 1); putTask(t); }));
-      if (t.due) add(b, mi('x', '기한 제거', function () { t.due = null; putTask(t); }));
+      add(b, mi('cal', '오늘', function () { setDate(t, today()); }, { hint: WD[new Date().getDay()] }));
+      add(b, mi('cal', '내일', function () { setDate(t, addDays(today(), 1)); }, { hint: WD[parseD(addDays(today(), 1)).getDay()] }));
+      add(b, mi('cal', '다음 주', function () { setDate(t, nextMonday()); }, { hint: '월' }));
+      add(b, mi('cal', '날짜 선택…', function () { calPop(at, t.due, function (d) { setDate(t, d); }); }, { keep: true }));
+      if (t.due) add(b, mi('x', '날짜 제거', function () { setDate(t, null); }));
       add(b, sep());
       add(b, mi('move', '다른 목록으로 이동…', function () { movePop(at, t); }, { keep: true }));
       add(b, mi('plus', '복제', function () {
@@ -876,14 +914,18 @@
   }
   // 오늘 · 일정: 기한 지남 / 오늘 / 내일 / 이번 주 / 나중에 / 완료됨
   function todayRender(box, items, sk) {
-    var t = today(), tm = addDays(t, 1), wk = addDays(t, 7);
+    // 달력 기준: 다음 주 = 모레 ~ 다음 주 일요일, 다음 달 = 그 뒤 ~ 다음 달 말일, 그 뒤는 나중에
+    var now = new Date(), t = today(), tm = addDays(t, 1);
+    var wk = addDays(t, (7 - now.getDay()) % 7 + 7);
+    var mo = dstr(new Date(now.getFullYear(), now.getMonth() + 2, 0));
     var open = items.filter(function (x) { return !x.done; });
     var groups = [
       ['over', '기한 지남', function (x) { return x.due && x.due < t; }, 'due'],
       ['today', '오늘', function (x) { return x.my_day === t || x.due === t; }, sk],
       ['tomorrow', '내일', function (x) { return x.due === tm; }, 'due'],
-      ['week', '이번 주', function (x) { return x.due > tm && x.due <= wk; }, 'due'],
-      ['later', '나중에', function (x) { return x.due > wk; }, 'due']
+      ['week', '다음 주', function (x) { return x.due > tm && x.due <= wk; }, 'due'],
+      ['month', '다음 달', function (x) { return x.due > wk && x.due <= mo; }, 'due'],
+      ['later', '나중에', function (x) { return x.due > mo; }, 'due']
     ];
     groups.forEach(function (g) {
       var arr = open.filter(g[2]);
@@ -892,11 +934,6 @@
       add(box, groupHead('md:' + g[0], g[1], arr.length));
       if (!UI.closed['md:' + g[0]]) sortTasks(arr, g[3]).forEach(function (x) { add(box, taskRow(x, 'myday', g[0] === 'today' && sk === 'custom')); });
     });
-    var done = sortTasks(items.filter(function (x) { return x.done; }), 'done');
-    if (done.length) {
-      add(box, groupHead('done:myday', '완료됨', done.length));
-      if (!UI.closed['done:myday']) done.forEach(function (x) { add(box, taskRow(x, 'myday')); });
-    }
   }
   function groupHead(key, label, n) {
     return el('button', { class: 'group-h g-' + key.split(':').pop() + (key.indexOf('done:') === 0 ? ' g-done' : '') + (UI.closed[key] ? ' closed' : ''), onclick: function () { UI.closed[key] = !UI.closed[key]; saveUI(); render(); }, html: ico('down') + '<span class="gl">' + label + '</span><span class="gn">' + n + '</span>' });
@@ -1121,7 +1158,7 @@
     add(c2, rowBtn('bell', t.remind_at ? fmtTime(t.remind_at) + ' 알림' : '미리 알림', t.remind_at ? fmtDate(dstr(new Date(t.remind_at)), true) : null, !!t.remind_at,
       function (e) { remindPop(e.currentTarget, t.remind_at, function (x) { t.remind_at = x; putTask(t); }); }, t.remind_at ? function () { t.remind_at = null; putTask(t); } : null));
     add(c2, rowBtn('cal', t.due ? fmtDate(t.due, true) + '까지' : '기한 설정', null, !!t.due,
-      function (e) { duePop(e.currentTarget, t.due, function (x) { t.due = x; if (!x) t.repeat = null; putTask(t); }); }, t.due ? function () { t.due = null; t.repeat = null; putTask(t); } : null));
+      function (e) { duePop(e.currentTarget, t.due, function (x) { setDate(t, x); }); }, t.due ? function () { setDate(t, null); } : null));
     add(c2, rowBtn('repeat', t.repeat ? repeatName(t.repeat) : '반복', null, !!t.repeat,
       function (e) { repeatPop(e.currentTarget, t.repeat, function (x) { t.repeat = x; if (x && !t.due) t.due = today(); putTask(t); }); }, t.repeat ? function () { t.repeat = null; putTask(t); } : null));
     add(sc, c2);
