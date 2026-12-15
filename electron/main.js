@@ -1,0 +1,63 @@
+// 할 일 — 데스크탑 앱 (Electron). 화면은 web/ 폴더의 웹앱을 그대로 씁니다.
+const { app, BrowserWindow, Tray, Menu, shell, ipcMain, nativeImage, globalShortcut } = require('electron');
+const path = require('path');
+
+app.setAppUserModelId('com.jsephkafka.todo');   // Windows 알림에 앱 이름 표시
+if (!app.requestSingleInstanceLock()) { app.quit(); }
+
+let win = null, tray = null, quitting = false;
+
+function createWindow() {
+  win = new BrowserWindow({
+    width: 1200, height: 800, minWidth: 380, minHeight: 500,
+    title: '할 일', backgroundColor: '#faf9f8', show: false, autoHideMenuBar: true,
+    icon: path.join(__dirname, '..', 'build', 'icon.png'),
+    webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, spellcheck: false }
+  });
+  win.setMenuBarVisibility(false);
+  win.loadFile(path.join(__dirname, '..', 'web', 'index.html'));
+  win.once('ready-to-show', () => win.show());
+
+  // 외부 링크는 기본 브라우저로
+  win.webContents.setWindowOpenHandler(({ url }) => { shell.openExternal(url); return { action: 'deny' }; });
+  win.webContents.on('will-navigate', (e, url) => { if (!url.startsWith('file:')) { e.preventDefault(); shell.openExternal(url); } });
+
+  // 닫기 버튼 → 트레이로 숨김 (알림을 계속 받기 위해)
+  win.on('close', (e) => { if (!quitting) { e.preventDefault(); win.hide(); } });
+}
+
+function showWin() { if (!win) return; if (win.isMinimized()) win.restore(); win.show(); win.focus(); }
+
+function createTray() {
+  tray = new Tray(nativeImage.createFromPath(path.join(__dirname, 'tray.png')));
+  tray.setToolTip('할 일');
+  tray.setContextMenu(Menu.buildFromTemplate([
+    { label: '열기', click: showWin },
+    { label: '작업 추가  (Ctrl+Alt+T)', click: quickAdd },
+    { type: 'separator' },
+    { label: 'Windows 시작 시 실행', type: 'checkbox', checked: app.getLoginItemSettings().openAtLogin,
+      click: (m) => app.setLoginItemSettings({ openAtLogin: m.checked, args: ['--hidden'] }) },
+    { type: 'separator' },
+    { label: '종료', click: () => { quitting = true; app.quit(); } }
+  ]));
+  tray.on('click', showWin);
+}
+
+function quickAdd() {
+  showWin();
+  win.webContents.executeJavaScript("(function(){var a=document.querySelector('[data-k=\"add\"]');if(a)a.focus();})()").catch(() => {});
+}
+
+app.on('second-instance', showWin);
+app.whenReady().then(() => {
+  Menu.setApplicationMenu(null);
+  createWindow();
+  createTray();
+  if (process.argv.includes('--hidden')) win.once('ready-to-show', () => win.hide());
+  globalShortcut.register('CommandOrControl+Alt+T', quickAdd);
+  ipcMain.on('focus', showWin);
+  ipcMain.on('devtools', () => win.webContents.toggleDevTools());
+});
+app.on('before-quit', () => { quitting = true; });
+app.on('will-quit', () => globalShortcut.unregisterAll());
+app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit(); });
