@@ -696,9 +696,10 @@
     });
     var clr = el('button', { class: 'clear', html: ico('x'), title: '지우기', onclick: function () { q.value = ''; UI.search = ''; render(); q.focus(); } });
     var nav = el('nav', { class: 'nav' });
-    add(side, me, el('div', { class: 'search', html: ico('search') }, q, clr), nav,
+    var upd = el('div', { class: 'upd-slot' });
+    add(side, me, el('div', { class: 'search', html: ico('search') }, q, clr), nav, upd,
       el('button', { class: 'new-list', onclick: createList, html: ico('plus') + '<span>새 목록</span>' }));
-    SIDE = { me: me, q: q, clr: clr, nav: nav };
+    SIDE = { me: me, q: q, clr: clr, nav: nav, upd: upd };
   }
   function renderSide() {
     if (!SIDE || !document.body.contains(SIDE.nav)) buildSide();
@@ -709,6 +710,11 @@
         el('div', { class: 'me-name', text: name }),
         el('div', { class: 'me-mail', id: 'sync' })));
     if (SIDE.q.value !== UI.search) SIDE.q.value = UI.search;
+    SIDE.upd.innerHTML = '';
+    if (UPD && UPD.state === 'ready') add(SIDE.upd, el('button', { class: 'upd-bar', onclick: function () { DESKTOP.installUpdate(); } },
+      el('span', { class: 'upd-dot' }),
+      el('span', { class: 'upd-t' }, el('b', { text: '새 버전 ' + UPD.version + ' 준비됨' }), el('small', { text: '눌러서 재시작하고 적용' })),
+      el('span', { html: ico('right') })));
     SIDE.clr.hidden = !UI.search;
 
     var nav = SIDE.nav; nav.innerHTML = '';
@@ -724,6 +730,16 @@
     });
     renderSync();
   }
+  /* 데스크탑 자동 업데이트 알림 (electron/main.js 가 보냄) */
+  var UPD = null;
+  if (DESKTOP && DESKTOP.onUpdate) DESKTOP.onUpdate(function (info) {
+    if (info.state === 'ready') { UPD = info; if (built) renderSide(); toast('새 버전 ' + info.version + '을(를) 받았습니다', '지금 재시작', function () { DESKTOP.installUpdate(); }); return; }
+    if (!info.manual) return;
+    if (info.state === 'checking') toast('업데이트 확인 중…');
+    else if (info.state === 'downloading') toast('새 버전 ' + info.version + '을(를) 내려받는 중입니다. 다 받으면 알려 드릴게요');
+    else if (info.state === 'latest') toast('최신 버전입니다 (' + DESKTOP.version + ')');
+    else if (info.state === 'error') toast('업데이트를 확인하지 못했습니다. 인터넷 연결을 확인해 주세요');
+  });
   function profileMenu(anchor) {
     pop(anchor, function (b) {
       if (S.mode === 'cloud') {
@@ -736,6 +752,11 @@
       } else {
         add(b, el('h4', { text: '이 기기에만 저장 중' }));
         add(b, mi('sync', '로그인해서 동기화', function () { localStorage.removeItem('todo.mode'); renderLogin(); built = false; }));
+      }
+      if (DESKTOP && DESKTOP.checkUpdate) {
+        add(b, sep());
+        if (UPD && UPD.state === 'ready') add(b, mi('right', '새 버전 ' + UPD.version + ' 설치하고 재시작', function () { DESKTOP.installUpdate(); }, { on: true }));
+        else add(b, mi('sync', '업데이트 확인', function () { DESKTOP.checkUpdate(); }, { hint: 'v' + DESKTOP.version }));
       }
     });
   }
