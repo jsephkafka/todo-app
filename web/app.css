@@ -380,3 +380,23 @@ input, textarea, select { font: inherit; color: inherit; letter-spacing: inherit
 .upd-t b { font-size: 13px; font-weight: 650; }
 .upd-t small { font-size: 11.5px; color: var(--muted); }
 .upd-bar .ico { width: 15px; height: 15px; color: var(--muted); }
+
+/* ---------- 달력 (날짜 선택) ---------- */
+.pop.cal-pop { width: 272px; min-width: 0; padding: 10px; }
+.cal-h { display: flex; align-items: center; justify-content: space-between; padding: 2px 2px 8px; }
+.cal-h b { font-size: 14px; font-weight: 680; letter-spacing: -0.02em; }
+.cal-nav { padding: 5px; border-radius: 8px; color: var(--muted); display: grid; }
+.cal-nav .ico { width: 16px; height: 16px; }
+.cal-nav:hover { background: var(--hover); color: var(--text); }
+.cal-g { display: grid; grid-template-columns: repeat(7, 1fr); gap: 2px; }
+.cal-wd { text-align: center; font-size: 11px; font-weight: 600; color: var(--faint); padding: 4px 0 6px; }
+.cal-wd.sun, .cal-d.sun { color: var(--danger); }
+.cal-d { height: 34px; border-radius: 9px; font-size: 13px; font-weight: 500; font-variant-numeric: tabular-nums; transition: background .1s; }
+.cal-d:hover { background: var(--hover); }
+.cal-d.out { color: var(--faint) !important; opacity: .7; }
+.cal-d.past { color: var(--faint); }
+.cal-d.today { color: var(--accent); font-weight: 750; box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--accent) 40%, transparent); }
+.cal-d.on { background: var(--accent) !important; color: #fff !important; font-weight: 700; }
+.cal-f { display: flex; gap: 4px; padding-top: 8px; margin-top: 8px; border-top: 1px solid var(--line); }
+.cal-f button { flex: 1; padding: 6px 4px; border-radius: 8px; font-size: 12px; font-weight: 550; color: var(--muted); white-space: nowrap; }
+.cal-f button:hover { background: var(--hover); color: var(--text); }
