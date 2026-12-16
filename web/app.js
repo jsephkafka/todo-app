@@ -116,7 +116,6 @@
   var SORTS = [
     { id: 'custom', name: '사용자 지정' },
     { id: 'due', name: '기한' },
-    { id: 'myday', name: '오늘에 추가됨' },
     { id: 'alpha', name: '이름순' },
     { id: 'created', name: '만든 날짜' }
   ];
@@ -287,6 +286,7 @@
         if (o.kind === 'upsert') m[o.id] = o.row; else delete m[o.id];
       });
       S.lists = lists; S.tasks = tasks; S.online = true; S.lastSync = nowIso();
+      migrateMyDay();
       if (UI.sel && !S.tasks[UI.sel]) UI.sel = null;
       if (!SMART_BY[UI.view] && !S.lists[UI.view]) UI.view = 'myday';
       saveCache();
@@ -344,7 +344,7 @@
     return allTasks().filter(function (x) {
       switch (v) {
         case 'myday':   // 완료한 일은 '완료됨' 목록에서만 보임
-          return !x.done && (x.my_day === t || !!x.due);
+          return !x.done && !!x.due;
         case 'all': return !x.done;
         case 'completed': return x.done;
         default: return x.list_id === v;
@@ -353,7 +353,7 @@
   }
   function countFor(v) {
     var t = today();
-    return tasksFor(v).filter(function (x) { return !x.done && (v !== 'myday' || x.my_day === t || x.due <= t); }).length;
+    return tasksFor(v).filter(function (x) { return !x.done && (v !== 'myday' || x.due <= t); }).length;
   }
   function sortKey(v) {
     var l = S.lists[v];
@@ -364,7 +364,6 @@
     var f;
     var pos = function (a, b) { return a.position - b.position || (a.created_at > b.created_at ? -1 : 1); };
     if (k === 'due') f = function (a, b) { return (a.due || '9999') < (b.due || '9999') ? -1 : (a.due || '9999') > (b.due || '9999') ? 1 : pos(a, b); };
-    else if (k === 'myday') f = function (a, b) { return ((b.my_day === today()) - (a.my_day === today())) || pos(a, b); };
     else if (k === 'alpha') f = function (a, b) { return a.title.localeCompare(b.title, 'ko') || pos(a, b); };
     else if (k === 'created') f = function (a, b) { return a.created_at > b.created_at ? -1 : 1; };
     else if (k === 'done') f = function (a, b) { return (a.done_at || '') > (b.done_at || '') ? -1 : 1; };
@@ -409,7 +408,16 @@
     }
     render();
   }
-  function toggleMyDay(t) { t.my_day = t.my_day === today() ? null : today(); putTask(t); }
+  // '오늘에 추가'(my_day) 기능은 없앰. 예전에 날짜 없이 오늘에만 올려 둔 일은 기한 '오늘'로 바꿔서 계속 보이게 함
+  function migrateMyDay() {
+    var td = today();
+    allTasks().forEach(function (t) {
+      if (!t.my_day) return;
+      if (!t.done && t.my_day === td && !t.due) t.due = td;
+      t.my_day = null;
+      putTask(t, true);
+    });
+  }
   function removeTask(t) {
     var copy = clone(t);
     delTask(t.id);
@@ -497,7 +505,6 @@
   function setDate(t, d) {
     t.due = d;
     if (!d) t.repeat = null;
-    if (d && d !== today() && t.my_day === today()) t.my_day = null;   // 다른 날로 미루면 '오늘'에서 빠짐
     putTask(t);
     if (d) toast('"' + (t.title || '제목 없음') + '" → ' + fmtDate(d));
   }
@@ -581,7 +588,6 @@
   }
   function taskMenu(at, t) {
     pop(at, function (b) {
-      add(b, mi('sun', t.my_day === today() ? '오늘에서 제거' : '오늘에 추가', function () { toggleMyDay(t); }));
       add(b, mi('done', t.done ? '완료되지 않음으로 표시' : '완료됨으로 표시', function () { toggleDone(t); }));
       add(b, sep());
       add(b, mi('cal', '오늘', function () { setDate(t, today()); }, { hint: WD[new Date().getDay()] }));
@@ -919,7 +925,7 @@
     var open = items.filter(function (x) { return !x.done; });
     var groups = [
       ['over', '기한 지남', function (x) { return x.due && x.due < t; }, 'due'],
-      ['today', '오늘', function (x) { return x.my_day === t || x.due === t; }, sk],
+      ['today', '오늘', function (x) { return x.due === t; }, sk],
       ['tomorrow', '내일', function (x) { return x.due === tm; }, 'due'],
       ['week', '다음 주', function (x) { return x.due > tm && x.due <= wk; }, 'due'],
       ['month', '다음 달', function (x) { return x.due > wk && x.due <= mo; }, 'due'],
@@ -973,7 +979,6 @@
   function metaLine(t, v) {
     var m = el('div', { class: 'meta' }), parts = [];
     var td = today();
-    if (t.my_day === td && v !== 'myday') parts.push(el('span', { html: ico('sun') + '오늘' }));
     if ((!S.lists[v] || v === 'search') && listName(t.list_id)) parts.push(el('span', { class: 'lst', text: listName(t.list_id) }));
     var st = t.steps || [];
     if (st.length) parts.push(el('span', { text: st.filter(function (s) { return s.done; }).length + '/' + st.length }));
@@ -1002,7 +1007,7 @@
   }
   function dropOnList(view) {
     var t = S.tasks[dragId]; dragId = null; if (!t) return;
-    if (view === 'myday') { t.my_day = today(); toast('오늘에 추가했습니다'); }
+    if (view === 'myday') { t.due = today(); toast('기한을 오늘로 정했습니다'); }
     else if (view === 'completed') { if (!t.done) { toggleDone(t); return; } }
     else if (view === 'all') return;
     else if (S.lists[view]) { t.list_id = view; toast('"' + S.lists[view].name + '"(으)로 옮겼습니다'); }
@@ -1049,7 +1054,6 @@
     pop(anchor, function (b) {
       add(b, el('h4', { text: '정렬 기준' }));
       SORTS.forEach(function (s) {
-        if (s.id === 'myday' && v === 'myday') return;
         add(b, mi(s.id === cur ? 'check' : null, s.name, function () { setSort(v, s.id); }, { on: s.id === cur }));
       });
     });
@@ -1123,9 +1127,6 @@
     add(card, el('div', { class: 'step-add' }, el('span', { html: ico('plus') }), ns));
     add(sc, card);
 
-    // 오늘
-    var md = t.my_day === today();
-    add(sc, el('div', { class: 'card' }, rowBtn('sun', md ? '오늘에 추가됨' : '오늘에 추가', null, md, function () { toggleMyDay(t); }, md ? function () { t.my_day = null; putTask(t); } : null)));
     // 알림 / 기한 / 반복
     var c2 = el('div', { class: 'card' });
     add(c2, rowBtn('bell', t.remind_at ? fmtTime(t.remind_at) + ' 알림' : '미리 알림', t.remind_at ? fmtDate(dstr(new Date(t.remind_at)), true) : null, !!t.remind_at,
@@ -1195,6 +1196,7 @@
     if (!built) buildShell();
     UI.pane = innerWidth <= 760 ? 'home' : 'list';
     if (!SMART_BY[UI.view] && !S.lists[UI.view]) UI.view = 'myday';
+    migrateMyDay();
     render();
     clearInterval(startCommon.t);
     startCommon.t = setInterval(function () { checkReminders(); if (startCommon.day !== today()) { startCommon.day = today(); render(); } }, 20000);
