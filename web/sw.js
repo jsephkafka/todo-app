@@ -1,5 +1,5 @@
 /* 오프라인에서도 앱 화면이 열리도록 앱 파일만 캐시 (데이터는 앱이 직접 localStorage에 보관) */
-var CACHE = 'todo-v6';
+var CACHE = 'todo-v7';
 var FILES = ['./', 'index.html', 'app.css', 'app.js', 'config.js', 'vendor/supabase.js', 'vendor/PretendardVariable.woff2', 'manifest.json', 'icon.svg', 'icon-192.png', 'icon-512.png'];
 self.addEventListener('install', function (e) {
   e.waitUntil(caches.open(CACHE).then(function (c) { return c.addAll(FILES); }).then(function () { return self.skipWaiting(); }));
