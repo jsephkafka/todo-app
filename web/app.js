@@ -385,8 +385,11 @@
     };
     if (extra) for (var k in extra) if (extra[k] != null) t[k] = extra[k];
     if (t.repeat && !t.due) t.due = today();
+    // 날짜를 정해서 추가하면 '오늘'이 아니라 그 날짜로 바로 들어감
+    if (t.due && t.due !== today()) t.my_day = null;
     if (S.user) t.user_id = S.user.id;
     putTask(t);
+    if (v === 'myday' && t.due && t.due > today()) toast('"' + t.title + '" → ' + fmtDate(t.due) + '에 추가했습니다');
     return t;
   }
   function toggleDone(t) {
