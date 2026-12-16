@@ -159,7 +159,6 @@
   UI.pane = 'home';
   UI.addText = '';
   UI.draft = {};
-  UI.suggest = false;
   UI.renaming = false;
   function saveUI() { lsSet('todo.ui', { view: UI.view, sorts: UI.sorts, closed: UI.closed }); }
 
@@ -380,13 +379,11 @@
   function newTask(title, extra) {
     var v = UI.view, t = {
       id: uuid(), list_id: S.lists[v] ? v : null, title: title, note: '', done: false, done_at: null,
-      important: false, my_day: v === 'myday' ? today() : null, due: null,
+      important: false, my_day: null, due: null,
       remind_at: null, repeat: null, steps: [], position: minPos() - 1, created_at: nowIso(), updated_at: nowIso()
     };
     if (extra) for (var k in extra) if (extra[k] != null) t[k] = extra[k];
-    if (t.repeat && !t.due) t.due = today();
-    // 날짜를 정해서 추가하면 '오늘'이 아니라 그 날짜로 바로 들어감
-    if (t.due && t.due !== today()) t.my_day = null;
+    if (!t.due) t.due = today();   // 날짜를 안 정하면 기본은 '오늘까지'
     if (S.user) t.user_id = S.user.id;
     putTask(t);
     if (v === 'myday' && t.due && t.due > today()) toast('"' + t.title + '" → ' + fmtDate(t.due) + '에 추가했습니다');
@@ -720,7 +717,7 @@
     return b;
   }
   function go(id) {
-    UI.view = id; UI.search = ''; UI.sel = null; UI.pane = 'list'; UI.suggest = false; UI.renaming = false;
+    UI.view = id; UI.search = ''; UI.sel = null; UI.pane = 'list'; UI.renaming = false;
     saveUI(); pushNav(); render();
     if (innerWidth > 760) { var i = $('[data-k="add"]'); if (i) i.focus(); }
   }
@@ -854,7 +851,6 @@
     add(title, h1);
     if (!searching && v === 'myday') add(title, el('div', { class: 'sub', text: longToday() }));
     add(head, title);
-    if (!searching && v === 'myday') add(head, el('button', { class: 'head-btn', html: ico('bulb') + '<span class="hide-m">제안</span>', title: '제안', onclick: function () { UI.suggest = !UI.suggest; render(); } }));
     if (!searching && v !== 'completed') add(head, el('button', { class: 'head-btn', html: ico('sort') + '<span class="hide-m">정렬</span>', title: '정렬', onclick: function (e) { sortMenu(e.currentTarget); } }));
     if (!searching && list) add(head, el('button', { class: 'head-btn', html: ico('more'), title: '목록 옵션', onclick: function (e) { listMenu(e.currentTarget, list); } }));
     add(main, head);
@@ -895,7 +891,6 @@
 
     // 추가 입력줄
     if (!searching && v !== 'completed') add(main, addBar(v));
-    if (UI.suggest && v === 'myday' && !searching) add(main, suggestPanel());
   }
   function emptyBox(big, text) { return el('div', { class: 'empty' }, el('div', { class: 'big', text: big }), el('div', { text: text })); }
   function emptyFor(v) {
@@ -987,8 +982,8 @@
       parts.push(el('span', { class: cls, text: (t.due < td && !t.done ? '기한 지남 · ' : '') + fmtDate(t.due) }));
     }
     if (t.remind_at) parts.push(el('span', { html: ico('bell') + (dstr(new Date(t.remind_at)) === td ? fmtRemind(t.remind_at) : fmtDate(dstr(new Date(t.remind_at)))) }));
-    if (t.note && t.note.trim()) parts.push(el('span', { html: ico('note') + '메모' }));
     if (t.repeat) add(m, el('span', { class: 'rep-pill', text: repeatName(t.repeat) + ' 반복' }));
+    if (t.note && t.note.trim()) add(m, el('span', { class: 'note-pill', title: t.note.trim().slice(0, 200), html: ico('note') + '메모' }));
     parts.forEach(function (p, i) { if (i) add(m, el('span', { class: 'sep' })); add(m, p); });
     return m;
   }
@@ -1086,31 +1081,6 @@
       }, { danger: true }));
     });
   }
-  function suggestPanel() {
-    var td = today();
-    var cand = allTasks().filter(function (t) { return !t.done && t.my_day !== td; });
-    var groups = [
-      ['기한 지남', cand.filter(function (t) { return t.due && t.due < td; })],
-      ['오늘까지', cand.filter(function (t) { return t.due === td; })],
-      ['예전에 오늘로 고른 일', cand.filter(function (t) { return t.my_day && t.my_day < td && !(t.due && t.due <= td); })],
-      ['최근 추가', sortTasks(cand.filter(function (t) { return !t.due && !t.my_day; }), 'created').slice(0, 8)]
-    ];
-    var body = el('div', { class: 'suggest-b' }), any = false;
-    groups.forEach(function (g) {
-      if (!g[1].length) return; any = true;
-      add(body, el('div', { class: 'group-h', text: g[0] }));
-      g[1].forEach(function (t) {
-        add(body, el('div', { class: 'sg' },
-          el('div', { class: 'task-body' }, el('div', { class: 'task-title', text: t.title }), metaLine(t, 'search')),
-          el('button', { class: 'addmd', title: '오늘에 추가', html: ico('plus'), onclick: function () { t.my_day = td; putTask(t); } })));
-      });
-    });
-    if (!any) add(body, emptyBox('✨', '지금은 제안할 작업이 없습니다'));
-    return el('div', { class: 'suggest' },
-      el('div', { class: 'suggest-h' }, el('h3', { text: '💡 제안' }), el('button', { class: 'head-btn', style: 'color:var(--muted)', html: ico('x'), onclick: function () { UI.suggest = false; render(); } })),
-      body);
-  }
-
   /* --- 상세 --- */
   function renderDetail() {
     var d = $('#detail'); d.innerHTML = '';
@@ -1165,8 +1135,6 @@
     add(c2, rowBtn('repeat', t.repeat ? repeatName(t.repeat) : '반복', null, !!t.repeat,
       function (e) { repeatPop(e.currentTarget, t.repeat, function (x) { t.repeat = x; if (x && !t.due) t.due = today(); putTask(t); }); }, t.repeat ? function () { t.repeat = null; putTask(t); } : null));
     add(sc, c2);
-    // 목록
-    add(sc, el('div', { class: 'card' }, rowBtn('move', listName(t.list_id) ? '목록: ' + listName(t.list_id) : '목록에 넣기', null, false, function (e) { movePop(e.currentTarget, t); })));
     // 메모
     var note = el('textarea', { placeholder: '메모 추가', 'data-k': 'd-note', class: 'auto' });
     note.value = t.note || '';
@@ -1215,7 +1183,6 @@
     else if (mod && e.shiftKey && (e.key === 'L' || e.key === 'l')) { e.preventDefault(); createList(); }
     else if (e.key === 'Escape') {
       if ($('.pop')) closePop(); else if ($('.sheet-wrap')) $('.sheet-wrap').remove();
-      else if (UI.suggest) { UI.suggest = false; render(); }
       else if (UI.sel) closeDetail();
     }
     else if (e.key === 'Delete' && UI.sel && !/INPUT|TEXTAREA/.test(document.activeElement.tagName) && !document.activeElement.isContentEditable) {
